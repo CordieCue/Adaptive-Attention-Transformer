@@ -1,41 +1,49 @@
+"""A small word-and-punctuation vocabulary for examples and experiments."""
 import re
-import unittest
+from typing import Iterable, Optional
 
-from typing import List, Optional
 
 class Vocabulary:
-    BOS="BOS"
-    EOS="EOS"
-    PAD="PAD"
+    BOS = "BOS"
+    EOS = "EOS"
+    PAD = "PAD"
+    UNK = "UNK"
 
-    def __init__(self, sentences:Optional[List[str]]):
-        self.token2index={self.BOS:0,self.EOS:1,self.PAD:2}
-        self.index2token={v:k for k,v in self.token2index}
-        if not sentences:
-            return
-        for sentence in sentences:
-            self.add_tokens(self.tokenize(sentence))
+    def __init__(self, sentences: Optional[Iterable[str]] = None):
+        self.token2index = {token: i for i, token in enumerate((self.BOS, self.EOS, self.PAD, self.UNK))}
+        self.index2token = {i: token for token, i in self.token2index.items()}
+        for sentence in sentences or ():
+            self.add_tokens(self.tokenize(sentence, add_special_tokens=False))
 
-    def add_tokens(self,tokens:List[str])->None:
+    def __len__(self) -> int:
+        return len(self.token2index)
+
+    def add_tokens(self, tokens: Iterable[str]) -> None:
         for token in tokens:
             if token not in self.token2index:
-                i=len(self.token2index().item())
-                self.token2index[token]=i
-                self.index2token[i]=token
+                index = len(self.token2index)
+                self.token2index[token] = index
+                self.index2token[index] = token
 
-    def tokenize(self,sentences:str,add_special_tokens: bool=True):
-        tokens=re.findall(r"\w+|[^\s\w]+",sentences)
-        if add_special_tokens:
-            tokens=self.BOS+tokens+self.EOS
-        return tokens
+    def tokenize(self, sentence: str, add_special_tokens: bool = True) -> list[str]:
+        tokens = re.findall(r"\w+|[^\s\w]", sentence.lower())
+        return [self.BOS, *tokens, self.EOS] if add_special_tokens else tokens
 
-    def encode(self,sentences:str,add_special_tokens:bool=True)->List[int]:
-        tokens=self.tokenize(sentences)
-        return [self.index2token[token] for token in tokens]
+    def encode(self, sentence: str, add_special_tokens: bool = True) -> list[int]:
+        return [self.token2index.get(token, self.token2index[self.UNK])
+                for token in self.tokenize(sentence, add_special_tokens)]
 
-    def encode_batch(self,sentences:list[str],padding=True,add_special_token=True)->List[List[int]]:
-        tokenised_sentences=[self.encode(sentence,add_special_tokens=True) for sentence in sentences]
-        if padding:
-            max_length=max([len(tokens) for tokens in tokenised_sentences])
-            tokenised_sentences=[s+(max_length-len(s)*[self.token2index[self.PAD]]) for s in tokenised_sentences]
-        return tokenised_sentences    
+    def encode_batch(self, sentences: Iterable[str], padding: bool = True,
+                     add_special_tokens: bool = True) -> list[list[int]]:
+        batch = [self.encode(sentence, add_special_tokens) for sentence in sentences]
+        if padding and batch:
+            longest = max(map(len, batch))
+            batch = [row + [self.token2index[self.PAD]] * (longest - len(row)) for row in batch]
+        return batch
+
+    def decode(self, indices: Iterable[int], skip_special_tokens: bool = True) -> str:
+        special = {self.BOS, self.EOS, self.PAD}
+        tokens = [self.index2token.get(int(index), self.UNK) for index in indices]
+        if skip_special_tokens:
+            tokens = [token for token in tokens if token not in special]
+        return " ".join(tokens)
