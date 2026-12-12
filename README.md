@@ -37,6 +37,32 @@ adaptive(q, K, V) = softmax(s(q, h) × (q Kᵀ / √d) + mask) V
 
 A scale above `1` makes a head's distribution more concentrated; a scale below `1` makes it flatter. `wₕ` and `bₕ` are learned independently for each head, so two tokens can use different scales in the same layer. They start at zero, making `s = 1` and the initial adaptive model **exactly equivalent** to standard attention. Masks are applied after scaling, so future and padded tokens remain invisible. The change adds a small per-query computation but leaves the quadratic attention matrix and its asymptotic cost intact.
 
+```mermaid
+flowchart LR
+    Q["Query token q"] --> DOT["Dot products with keys<br/>qKᵀ / √d"]
+    K["Key tokens K"] --> DOT
+    DOT --> FIXED["Standard: use scores as-is"]
+    FIXED --> P1["Softmax → attention weights"]
+    Q --> GATE["Adaptive gate<br/>1 + tanh(wₕ · q + bₕ)"]
+    DOT --> SCALE["Multiply scores by query scale"]
+    GATE --> SCALE
+    SCALE --> P2["Softmax → attention weights"]
+    P1 --> V["Weighted sum of values V"]
+    P2 --> V
+```
+
+### Illustrative example (hand-calculated, not a trained result)
+
+Suppose a query has attention scores `[2, 1, 0]` for three visible keys. The same score ranking produces different distributions when the query scale changes:
+
+| Example query | Scale | Attention to keys 1, 2, 3 | Intuition |
+| --- | ---: | --- | --- |
+| Standard attention | `1.0` | `[0.665, 0.245, 0.090]` | Fixed sharpness for every query |
+| A query that needs broader context | `0.5` | `[0.506, 0.307, 0.186]` | More weight reaches the other keys |
+| A query with one strong match | `1.5` | `[0.786, 0.175, 0.039]` | More weight goes to the top key |
+
+For intuition, a model might spread attention when a word such as “bank” needs several context words, and concentrate it when one token is especially informative. **These sentences are hypothetical:** this repo has not been trained on them. A positive scale changes sharpness, not which key has the highest raw score.
+
 The difference lives in [attention.py](attention.py): `query_scale()` produces `s(q, h)`, and `forward(..., adaptive=False)` runs the fixed-scale baseline with the same projection weights. Encoder self-attention, decoder self-attention, and cross-attention all use this module. [The comparison example](examples/compare_attention.py) sets nonzero scale weights by hand to make the effect visible without training:
 
 ```bash
@@ -73,13 +99,14 @@ python train.py --steps 100 --standard      # fixed-scale baseline
 python train.py --steps 100 --device cuda   # optional CUDA run
 ```
 
-The script overfits one fixed batch of short token sequences and prints loss, input, and greedy prediction. For example, the seeded adaptive run used during development produced:
+The script overfits one fixed batch of short token sequences and prints loss plus three greedy predictions. This is the output of a seeded 100-step CPU run:
 
 ```text
 attention: adaptive
 loss: 3.788 -> 0.007
-source:     [0, 12, 7, 9, 4, 1]
-prediction: [0, 12, 7, 9, 4, 1]
+example 1: [0, 12, 7, 9, 4, 1] -> [0, 12, 7, 9, 4, 1]
+example 2: [0, 11, 7, 11, 11, 1] -> [0, 11, 7, 11, 11, 1]
+example 3: [0, 5, 7, 9, 6, 1] -> [0, 5, 7, 9, 6, 1]
 ```
 
 Here `0` is `BOS` and `1` is `EOS`. Exact losses can vary by PyTorch version or device. Success on this batch verifies that forward, backward, and decoding connect; it does not measure generalization.

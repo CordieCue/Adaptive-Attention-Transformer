@@ -9,7 +9,7 @@ from transformer import Transformer
 
 def train_copy_task(steps: int = 100, device: str = "cpu", adaptive: bool = True,
                     verbose: bool = True) -> dict:
-    """Overfit one synthetic batch; return losses and one generated sequence."""
+    """Overfit one synthetic batch; return losses and three generated sequences."""
     if steps < 1:
         raise ValueError("steps must be positive")
     torch.manual_seed(0)
@@ -33,14 +33,17 @@ def train_copy_task(steps: int = 100, device: str = "cpu", adaptive: bool = True
         loss.backward()
         optimizer.step()
         losses.append(float(loss.detach()))
-    prediction = model.greedy_decode(source[:1], max_len=7)[0].tolist()
+    predictions = model.greedy_decode(source[:3], max_len=7).tolist()
+    examples = [dict(source=row.tolist(), prediction=prediction)
+                for row, prediction in zip(source[:3], predictions)]
     result = dict(initial_loss=losses[0], final_loss=losses[-1],
-                  source=source[0].tolist(), prediction=prediction)
+                  source=examples[0]["source"], prediction=examples[0]["prediction"],
+                  examples=examples)
     if verbose:
         print(f"attention: {'adaptive' if adaptive else 'standard'}")
         print(f"loss: {result['initial_loss']:.3f} -> {result['final_loss']:.3f}")
-        print(f"source:     {result['source']}")
-        print(f"prediction: {result['prediction']}")
+        for i, example in enumerate(examples, 1):
+            print(f"example {i}: {example['source']} -> {example['prediction']}")
     return result
 
 

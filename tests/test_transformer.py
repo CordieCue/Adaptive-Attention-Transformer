@@ -100,6 +100,10 @@ class TransformerTests(unittest.TestCase):
     def test_copy_task_reduces_loss(self):
         result = train_copy_task(steps=25, device="cpu", verbose=False)
         self.assertLess(result["final_loss"], result["initial_loss"])
+        self.assertEqual(len(result["examples"]), 3)
+        for example in result["examples"]:
+            self.assertEqual(example["source"][0], 0)
+            self.assertEqual(example["prediction"][0], 0)
 
     def test_transformer_starts_at_standard_attention(self):
         torch.manual_seed(10)
